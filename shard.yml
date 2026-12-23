@@ -1,0 +1,18 @@
+name: count-min-sketch
+version: 0.1.0
+
+authors:
+  - Stephen Belanger
+
+description: |
+  Pure-Crystal, mergeable Count-Min Sketch (Cormode & Muthukrishnan, 2005)
+  for sub-linear streaming frequency estimation with compact "CMS1" binary
+  serialization.
+
+dependencies:
+  xxhash:
+    github: algo-cr/xxhash
+    branch: main
+
+crystal: '>= 1.22.0'
+license: MIT
