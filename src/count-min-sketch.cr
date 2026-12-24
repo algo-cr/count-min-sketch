@@ -6,24 +6,53 @@ require "xxhash"
 #
 # Guarantees that for any item `x`, `estimate(x) >= true_count(x)` and, with
 # probability at least `1 - delta`, `estimate(x) <= true_count(x) + epsilon * total`.
+#
+# ```
+# require "count-min-sketch"
+#
+# cms = CountMinSketch.from_error(0.001, 0.01)
+# cms.add("page:/home", 10_u64)
+# cms.add("page:/about")
+# cms.estimate("page:/home") # => >= 10_u64
+# cms.total                  # => 11_u64
+# ```
 class CountMinSketch
-  VERSION     = "0.1.0"
-  MAGIC       =        0x434D_5331_u32 # "CMS1"
-  HEADER_SIZE =                     20
-  SEED_2      = 0x9E3779B185EBCA87_u64
+  # Current shard version.
+  VERSION = "0.1.0"
+
+  # Little-endian 4-byte wire-format magic (`"CMS1"`).
+  MAGIC = 0x434D_5331_u32
+
+  # Serialized `"CMS1"` header size in bytes (`magic + width + depth + total`).
+  HEADER_SIZE = 20
+
+  # Secondary XXH64 seed used for Kirsch-Mitzenmacher double hashing.
+  SEED_2 = 0x9E3779B185EBCA87_u64
 
   # Raised when deserializing an invalid or corrupted `"CMS1"` payload.
   class Error < Exception
   end
 
+  # Number of counter columns per row.
   getter width : Int32
+
+  # Number of independent hash rows.
   getter depth : Int32
+
+  # Cumulative sum of all counts added to this sketch.
   getter total : UInt64 = 0_u64
+
+  # Flat row-major counter table of length `width * depth`.
   getter table : Slice(UInt64)
 
   @width_mask : UInt64
   @is_pow2 : Bool
 
+  # Creates a new `CountMinSketch` with *width* columns and *depth* rows.
+  #
+  # Optionally accepts an existing row-major *table* slice of length
+  # `width * depth` and an initial *total* count. Raises `ArgumentError` if
+  # dimensions are non-positive, overflow `Int32`, or mismatch *table*.
   def initialize(@width : Int32, @depth : Int32, table : Slice(UInt64)? = nil, @total : UInt64 = 0_u64)
     raise ArgumentError.new("CountMinSketch width must be > 0") if @width <= 0
     raise ArgumentError.new("CountMinSketch depth must be > 0") if @depth <= 0
@@ -62,6 +91,8 @@ class CountMinSketch
     new(width, depth)
   end
 
+  # Increments the sketch counters for precomputed 64-bit hash pair
+  # `(h1, h2)` by *count* (a no-op when `count == 0`).
   @[AlwaysInline]
   def add_hash(h1 : UInt64, h2 : UInt64, count : UInt64 = 1_u64) : Nil
     return if count == 0_u64
@@ -109,40 +140,48 @@ class CountMinSketch
     @total &+= count
   end
 
+  # Hashes *bytes* with XXH64 and increments its frequency by *count*.
   @[AlwaysInline]
   def add(bytes : Bytes, count : UInt64 = 1_u64) : Nil
     h1, h2 = CountMinSketch.hash_pair(bytes)
     add_hash(h1, h2, count)
   end
 
+  # Hashes *value*'s UTF-8 bytes with XXH64 and increments its frequency by *count*.
   @[AlwaysInline]
   def add(value : String, count : UInt64 = 1_u64) : Nil
     add(value.to_slice, count)
   end
 
+  # Hashes a 64-bit signed integer with XXH64 and increments its frequency by *count*.
   @[AlwaysInline]
   def add(value : Int64, count : UInt64 = 1_u64) : Nil
     h1, h2 = CountMinSketch.hash_u64_pair(value.to_u64!)
     add_hash(h1, h2, count)
   end
 
+  # Hashes a 64-bit unsigned integer with XXH64 and increments its frequency by *count*.
   @[AlwaysInline]
   def add(value : UInt64, count : UInt64 = 1_u64) : Nil
     h1, h2 = CountMinSketch.hash_u64_pair(value)
     add_hash(h1, h2, count)
   end
 
+  # Hashes a 64-bit IEEE-754 float (bit pattern) with XXH64 and increments its frequency by *count*.
   @[AlwaysInline]
   def add(value : Float64, count : UInt64 = 1_u64) : Nil
     h1, h2 = CountMinSketch.hash_u64_pair(value.unsafe_as(UInt64))
     add_hash(h1, h2, count)
   end
 
+  # Hashes a boolean (`1_u8` or `0_u8`) with XXH64 and increments its frequency by *count*.
   def add(value : Bool, count : UInt64 = 1_u64) : Nil
     v = value ? 1_u8 : 0_u8
     add(Bytes.new(pointerof(v), 1), count)
   end
 
+  # Returns the minimum counter estimate across all rows for precomputed
+  # 64-bit hash pair `(h1, h2)`.
   @[AlwaysInline]
   def estimate_hash(h1 : UInt64, h2 : UInt64) : UInt64
     step = h2 | 1_u64
@@ -195,40 +234,48 @@ class CountMinSketch
     end
   end
 
+  # Returns the estimated frequency for *bytes*.
   @[AlwaysInline]
   def estimate(bytes : Bytes) : UInt64
     h1, h2 = CountMinSketch.hash_pair(bytes)
     estimate_hash(h1, h2)
   end
 
+  # Returns the estimated frequency for *value*'s UTF-8 bytes.
   @[AlwaysInline]
   def estimate(value : String) : UInt64
     estimate(value.to_slice)
   end
 
+  # Returns the estimated frequency for a 64-bit signed integer.
   @[AlwaysInline]
   def estimate(value : Int64) : UInt64
     h1, h2 = CountMinSketch.hash_u64_pair(value.to_u64!)
     estimate_hash(h1, h2)
   end
 
+  # Returns the estimated frequency for a 64-bit unsigned integer.
   @[AlwaysInline]
   def estimate(value : UInt64) : UInt64
     h1, h2 = CountMinSketch.hash_u64_pair(value)
     estimate_hash(h1, h2)
   end
 
+  # Returns the estimated frequency for a 64-bit IEEE-754 float.
   @[AlwaysInline]
   def estimate(value : Float64) : UInt64
     h1, h2 = CountMinSketch.hash_u64_pair(value.unsafe_as(UInt64))
     estimate_hash(h1, h2)
   end
 
+  # Returns the estimated frequency for a boolean.
   def estimate(value : Bool) : UInt64
     v = value ? 1_u8 : 0_u8
     estimate(Bytes.new(pointerof(v), 1))
   end
 
+  # Merges *other* into `self` in-place via element-wise counter addition and
+  # returns `self`. Raises `ArgumentError` if dimensions differ.
   def merge(other : CountMinSketch) : self
     unless @width == other.width && @depth == other.depth
       raise ArgumentError.new("Cannot merge CountMinSketch of (#{other.width}x#{other.depth}) into (#{@width}x#{@depth})")
@@ -245,15 +292,18 @@ class CountMinSketch
     self
   end
 
+  # Resets all counters and `total` to zero.
   def clear : Nil
     Intrinsics.memset(@table.to_unsafe.as(Void*), 0_u8, (@table.size.to_u64! * 8_u64), false)
     @total = 0_u64
   end
 
+  # Returns `true` if no counts have been recorded (`total == 0`).
   def empty? : Bool
     @total == 0_u64
   end
 
+  # Returns a deep copy of this sketch.
   def dup : CountMinSketch
     n = @table.size
     buf = Pointer(UInt64).malloc(n)
@@ -261,6 +311,7 @@ class CountMinSketch
     CountMinSketch.new(@width, @depth, Slice(UInt64).new(buf, n), @total)
   end
 
+  # Returns `true` if *other* has identical dimensions, `total`, and counter table.
   def ==(other : CountMinSketch) : Bool
     @width == other.width && @depth == other.depth && @total == other.total && @table == other.table
   end
@@ -295,6 +346,8 @@ class CountMinSketch
     {% end %}
   end
 
+  # Deserializes a `"CMS1"` binary payload produced by `#serialize`.
+  # Raises `CountMinSketch::Error` on truncated, corrupted, or invalid payloads.
   def self.deserialize(bytes : Bytes) : CountMinSketch
     if bytes.size < HEADER_SIZE
       raise Error.new("Truncated CountMinSketch payload: expected at least #{HEADER_SIZE} bytes, got #{bytes.size}")
@@ -348,6 +401,7 @@ class CountMinSketch
     new(width.to_i32, depth.to_i32, table, total)
   end
 
+  # :nodoc:
   # Computes `{XXHash64.hash_u64(value, 0_u64), XXHash64.hash_u64(value, SEED_2)}`
   # sharing the input round and interleaving both avalanches for ILP.
   @[AlwaysInline]
@@ -381,6 +435,7 @@ class CountMinSketch
     {h1, h2}
   end
 
+  # :nodoc:
   # Computes `{XXHash.hash64(bytes, 0_u64), XXHash.hash64(bytes, SEED_2)}`.
   # For short keys (< 32 bytes), reads input bytes once and shares each input
   # round between both hash states while interleaving the two chains for ILP.
