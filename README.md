@@ -18,7 +18,7 @@ Add this to your application's `shard.yml`:
 dependencies:
   count-min-sketch:
     github: algo-cr/count-min-sketch
-    branch: main
+    version: ~> 1.0.0
 ```
 
 Requires Crystal `>= 1.22.0`.
