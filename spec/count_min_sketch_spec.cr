@@ -2,7 +2,7 @@ require "./spec_helper"
 
 describe CountMinSketch do
   it "exposes VERSION and validates constructor parameters" do
-    CountMinSketch::VERSION.should eq("0.1.0")
+    CountMinSketch::VERSION.should eq("1.0.0")
 
     expect_raises(ArgumentError) { CountMinSketch.new(0, 4) }
     expect_raises(ArgumentError) { CountMinSketch.new(-1, 4) }
