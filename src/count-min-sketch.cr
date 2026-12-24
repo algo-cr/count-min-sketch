@@ -18,7 +18,7 @@ require "xxhash"
 # ```
 class CountMinSketch
   # Current shard version.
-  VERSION = "0.1.0"
+  VERSION = "1.0.0"
 
   # Little-endian 4-byte wire-format magic (`"CMS1"`).
   MAGIC = 0x434D_5331_u32

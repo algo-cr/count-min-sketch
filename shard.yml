@@ -1,6 +1,5 @@
 name: count-min-sketch
-version: 0.1.0
-
+version: 1.0.0
 authors:
   - Stephen Belanger
 
@@ -13,6 +12,10 @@ dependencies:
   xxhash:
     github: algo-cr/xxhash
     branch: main
+
+homepage: https://github.com/algo-cr/count-min-sketch
+repository: https://github.com/algo-cr/count-min-sketch
+documentation: https://algo-cr.github.io/count-min-sketch
 
 crystal: '>= 1.22.0'
 license: MIT
